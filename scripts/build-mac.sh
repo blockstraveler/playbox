@@ -15,4 +15,6 @@ for fmt in AU/Playbox.component VST3/Playbox.vst3; do
     ditto "$bundle" "dist/${fmt#*/}"
 done
 cp README.md LICENSE Panel.png build-mac/ThirdParty.txt dist/
-ditto -c -k --keepParent dist Playbox-macOS-arm64.zip
+if [[ "${1:-}" != --stage ]]; then
+    ditto -c -k --keepParent dist Playbox-macOS-arm64.zip
+fi

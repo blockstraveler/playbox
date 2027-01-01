@@ -13,7 +13,7 @@ Download **Playbox-Apple-Silicon** from a successful [Apple Silicon workflow](ht
 | Playbox.component | `~/Library/Audio/Plug-Ins/Components/` |
 | Playbox.vst3 | `~/Library/Audio/Plug-Ins/VST3/` |
 
-Open the DAW in native Apple Silicon mode, rescan plugins and insert Playbox on an instrument track. For Logic look under AU Instruments → Blocks Traveler. Try MIDI 36–55 or click the panel. The build targets macOS 11 or newer. It is ad-hoc signed and has no Apple notarization. If macOS blocks a download, build locally from source.
+Open the DAW in native Apple Silicon mode, rescan plugins and insert Playbox on an instrument track. For Logic look under AU Instruments → Blocks Traveler. Try MIDI 36–55 or click the panel. The build targets macOS 11 or newer. Use a workflow run with a successful **Notarize, staple and verify distribution** step for the Developer ID signed version. Earlier builds and local builds use ad-hoc signatures.
 
 ## Play
 
@@ -42,7 +42,9 @@ Use numeric MIDI notes since DAWs label octaves differently. The preset menu app
 
 ## Build
 
-Install Xcode command line tools and CMake 3.24 or newer. From the checkout on an Apple Silicon Mac run `scripts/build-mac.sh`. CMake fetches JUCE 8.0.12 by SHA-256. The script builds, runs model tests, signs locally, checks architecture and writes the bundles to `dist/`. The GitHub workflow also runs auval and pluginval.
+Install Xcode command line tools and CMake 3.24 or newer. From the checkout on an Apple Silicon Mac run `scripts/build-mac.sh`. CMake fetches JUCE 8.0.12 by SHA-256. The script builds, runs model tests, signs locally, checks architecture and writes the bundles to `dist/`. The GitHub workflow on main signs both bundles with Developer ID, submits them to Apple for notarization, staples the tickets and checks the extracted ZIP. It runs auval and pluginval before publishing the artifact.
+
+The four Actions secrets are `MACOS_CERT_P12` (base64 of a Developer ID Application PKCS#12 export including its private key), `MACOS_CERT_PASSWORD`, `NOTARY_APPLE_ID` and `NOTARY_PASSWORD` (app-specific password). The signing team comes from the signed component. The runner deletes its temporary signing keychain before contacting the notary service. No credentials are needed for local builds.
 
 Portable tests with any C++17 compiler and CMake:
 

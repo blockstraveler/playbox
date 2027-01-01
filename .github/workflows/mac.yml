@@ -3,17 +3,30 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['Source/**', 'Tests/**', 'CMakeLists.txt', 'scripts/**']
+    paths: ['.github/workflows/mac.yml', 'Source/**', 'Tests/**', 'CMakeLists.txt', 'scripts/**']
 permissions:
   contents: read
 jobs:
   plugins:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - name: Build, test and sign
-        run: scripts/build-mac.sh
+        with:
+          persist-credentials: false
+      - name: Build and test
+        run: scripts/build-mac.sh --stage
+      - name: Sign both plugins with Developer ID
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: scripts/sign-mac.sh
+      - name: Notarize, staple and verify distribution
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: scripts/notarize-mac.sh
       - name: Validate Audio Unit
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components

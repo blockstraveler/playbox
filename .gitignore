@@ -2,3 +2,7 @@
 /dist/
 .DS_Store
 *.wav
+
+/Playbox-macOS-arm64.zip
+*.p12
+*.keychain-db
