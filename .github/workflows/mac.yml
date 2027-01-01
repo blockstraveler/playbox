@@ -1,0 +1,33 @@
+name: Apple Silicon
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Source/**', 'Tests/**', 'CMakeLists.txt', 'scripts/**']
+permissions:
+  contents: read
+jobs:
+  plugins:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test and sign
+        run: scripts/build-mac.sh
+      - name: Validate Audio Unit
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto dist/Playbox.component ~/Library/Audio/Plug-Ins/Components/Playbox.component
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu Plbx Blkt
+      - name: Validate VST3
+        run: |
+          curl -fLsS --retry 3 https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_macOS.zip -o "$RUNNER_TEMP/pluginval.zip"
+          ditto -x -k "$RUNNER_TEMP/pluginval.zip" "$RUNNER_TEMP"
+          "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 5 --validate "$PWD/dist/Playbox.vst3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Playbox-Apple-Silicon
+          path: Playbox-macOS-arm64.zip
+          if-no-files-found: error
