@@ -6,7 +6,28 @@ using namespace pb;
 void check(bool ok,const char* message) {
     if(!ok) { std::fprintf(stderr,"Failed: %s\n",message); std::exit(1); }
 }
+// A hot 11 kHz sine at 48 kHz produces a third harmonic above
+// Nyquist. Measure its fold at 15 kHz over an integer number of periods.
+void testOversampling() {
+    for(int depth=0;depth<=3;++depth) {
+        Shaper shaper;
+        double fx=0,fy=0,tx=0,ty=0;
+        for(int i=0;i<9600;++i) {
+            double phase=6.283185307179586*11000*i/48000;
+            float y=shaper.run(float(3*std::sin(phase)),0,0,depth);
+            if(i<4800) continue;
+            fx+=y*std::cos(phase); fy+=y*std::sin(phase);
+            tx+=y*std::cos(3*phase); ty+=y*std::sin(3*phase);
+        }
+        double fundamental=std::hypot(fx,fy);
+        double alias=std::hypot(tx,ty)/fundamental;
+        std::printf("%dx third-harmonic fold %.1f dBc\n",1<<depth,20*std::log10(alias));
+        check(fundamental/2400>1.2 && fundamental/2400<1.22,"passband amplitude");
+        check(depth==0?alias>.2:alias<.0001,"oversampling rejection");
+    }
+}
 int main() {
+    testOversampling();
     auto m=std::make_unique<Model>();
     auto v=defaults();
     auto render=[&](int frames) {
@@ -18,10 +39,10 @@ int main() {
         }
         return std::sqrt(power/(2*frames));
     };
-    for(int note=36;note<=56;++note) {
+    for(int note=36;note<=60;++note) {
         m->prepare(48000,v);
         check(render(128)==0,"idle");
-        if(note==56) note=60;
+        if(note>55 && note<60) continue;
         m->on(note,.82f);
         double attack=render(4800),tail=render(19200);
         m->off(note);

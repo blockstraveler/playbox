@@ -20,9 +20,9 @@ struct Random {
 // Each interpolation and decimation stage has independent memory.
 struct HalfBand {
     struct Branch {
-        float z[3]{};
+        float z[4]{};
         float pass(float x, const float* a) {
-            for(int i=0;i<3;++i) {
+            for(int i=0;i<4;++i) {
                 float y = a[i]*x + z[i];
                 z[i] = x - a[i]*y;
                 x = y;
@@ -30,8 +30,9 @@ struct HalfBand {
             return x;
         }
     } even, odd;
-    static constexpr float a[] = {0.036681503f,0.56109897f,0.8922608f};
-    static constexpr float b[] = {0.27463177f,0.76974183f,0.96209455f};
+    // Phase-matched to half a sample up to 90% of the base Nyquist limit.
+    static constexpr float a[] = {0.03341370f,0.25849872f,0.55571855f,0.81883651f};
+    static constexpr float b[] = {0.12606468f,0.40771706f,0.69317973f,0.93857574f};
 };
 struct Shaper {
     HalfBand up[3], down[3];

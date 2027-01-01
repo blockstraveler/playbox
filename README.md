@@ -59,3 +59,4 @@ Inspired by the [LeafAudio Microphonic Soundbox mk2](https://www.leaf-audio.com/
 Damped modal resonators represent the playable objects and the loaded wooden body. Spring voices also feed lossy dispersive delay loops. Exciters include velocity-dependent bow feedback, random grain impacts and bouncing collisions. Two differently weighted observations of the body feed separate resonant pickup and preamp paths. Geometry, clamp loading and preamp response are simplified. There is no full mechanical or circuit simulation.
 
 Playbox is distributed under [AGPL-3.0-only](LICENSE), using the open-source JUCE licence. Source and build instructions are available at https://github.com/blockstraveler/playbox.
+This software is based in part on the work of the Independent JPEG Group. See ThirdParty.txt in the Mac distribution for framework and SDK notices.

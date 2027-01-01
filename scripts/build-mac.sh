@@ -11,8 +11,8 @@ for fmt in AU/Playbox.component VST3/Playbox.vst3; do
     bundle="build-mac/Playbox_artefacts/Release/$fmt"
     codesign --force --sign - --timestamp=none "$bundle"
     codesign --verify --strict --verbose "$bundle"
-    lipo -verify_arch arm64 "$bundle/Contents/MacOS/Playbox"
+    lipo "$bundle/Contents/MacOS/Playbox" -verify_arch arm64
     ditto "$bundle" "dist/${fmt#*/}"
 done
-cp README.md LICENSE dist/
+cp README.md LICENSE Panel.png build-mac/ThirdParty.txt dist/
 ditto -c -k --keepParent dist Playbox-macOS-arm64.zip

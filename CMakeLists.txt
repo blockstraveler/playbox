@@ -37,3 +37,18 @@ target_sources(Playbox PRIVATE Source/Processor.cpp Source/Editor.cpp)
 target_compile_definitions(Playbox PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Playbox PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+
+# Keep the notices alongside the signed bundles, outside their signatures.
+set(notices "${CMAKE_CURRENT_BINARY_DIR}/ThirdParty.txt")
+file(WRITE "${notices}" "Playbox uses JUCE 8.0.12 and its bundled dependencies.\n")
+foreach(doc IN ITEMS LICENSE.md
+        modules/juce_audio_plugin_client/AU/AudioUnitSDK/LICENSE.txt
+        modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt
+        modules/juce_graphics/fonts/harfbuzz/COPYING
+        modules/juce_graphics/unicode/sheenbidi/LICENSE
+        modules/juce_graphics/image_formats/jpglib/README
+        modules/juce_graphics/image_formats/pnglib/LICENSE
+        modules/juce_core/zip/zlib/README)
+    file(READ "${juce_SOURCE_DIR}/${doc}" content)
+    file(APPEND "${notices}" "\n\nJUCE / ${doc}\n\n${content}")
+endforeach()

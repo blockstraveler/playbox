@@ -5,12 +5,15 @@ namespace pb {
 // Each mode is a damped rotation. Retuning changes its angular velocity
 // without rescaling its stored energy or resetting its phase.
 struct Mode {
-    float a=0,b=0,x=0,y=0,weight=0;
+    float a=0,b=0,x=0,y=0,weight=0,radius=0,angle=0;
+    void bend(float scale) {
+        a=radius*std::cos(angle*scale);
+        b=radius*std::sin(angle*scale);
+    }
     void tune(float hz,float t60,float w,float sr) {
-        float radius=std::exp(-6.907755f/(sr*t60));
-        float angle=tau*hz/sr;
-        a=radius*std::cos(angle);
-        b=radius*std::sin(angle);
+        radius=std::exp(-6.907755f/(sr*t60));
+        angle=tau*hz/sr;
+        bend(1);
         weight=w*std::clamp(10.f*(0.48f-hz/sr),0.f,1.f);
     }
     float tick(float force) {
@@ -87,6 +90,8 @@ struct Voice {
     float grainRate=0,roughness=0,rebound=0,interval=0;
     int untilBounce=0;
     float force=0;
+    float bendDepth=0,bendRate=0,bendPhase=0,bendDecay=0;
+    int bendCounter=0;
     void configure(const Values& v,float sr, Spring* loop) {
         float pitch=v[tune]+variation*0.36f;
         float life=profile.life*std::exp2((v[decay]-46)*0.028f+variation*0.35f);
@@ -138,6 +143,14 @@ struct Voice {
         amplitude=velocity*(.55f+.45f*velocity)*(1+spread*.24f*rng.next());
         held=true;
         configure(v,sr,loop);
+        // Tension relaxes after a pull. Loose springs also oscillate
+        // across their equilibrium length, periodically bending the modes.
+        bool wobble=object==shortSpring || object==longSpring;
+        bendDepth=amplitude*(wobble?.16f:action==whip?.21f:profile.type==elastic?.11f:0);
+        bendRate=wobble?tau*(object==longSpring?3.4f:6.8f)*32/sr:0;
+        bendPhase=0;
+        bendCounter=0;
+        bendDecay=std::exp(-32*(wobble?2.f:18.f)/sr);
         impulse=amplitude*(action==bow?.025f:action==scrape?.12f:action==whip?1.35f:1.f);
         gritEnv=impulse;
         rebound=profile.type==bead?.83f:action==whip?.62f:0;
@@ -147,6 +160,14 @@ struct Voice {
     float tick(float sr,float fast,float slow,float release,Spring* loop) {
         if(remaining<=0) { force=0; return 0; }
         if(!held || (action!=bow && action!=scrape)) --remaining;
+        if(bendDepth>0 && bendCounter--==0) {
+            bendCounter=31;
+            if(bendDepth<.00003f) bendDepth=0;
+            float scale=1+bendDepth*std::cos(bendPhase);
+            for(auto& m:modes) m.bend(scale);
+            bendPhase+=bendRate;
+            bendDepth*=bendDecay;
+        }
         float rand=rng.next();
         if(rebound>.025f && --untilBounce<=0) {
             impulse+=amplitude*rebound;
