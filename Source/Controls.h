@@ -7,9 +7,17 @@ enum Control {
     tine1, tine2, tine3, tine4, tine5,
     slotA, pitchA, clampA, slotB, pitchB, clampB,
     centre, side, piezo, tone, drive, bias, battery, hiss, drift, width, level, quality,
+    exciter, sensitivity, clip1, clipTune1, grip1, clip2, clipTune2, grip2,
     count
 };
 enum Gesture { natural, strike, pluck, bow, scrape, whip };
+enum Tool { standard, finger, felt, wooden, pick, wireBrush, coin, ball };
+inline constexpr const char* tools[] = {
+    "Original", "Fingertip", "Felt mallet", "Wood stick", "Steel pick", "Wire brush",
+    "Coin edge", "Rubber ball", nullptr };
+enum Clip { bare, bell, washer, glass, keys, spiral, block };
+inline constexpr const char* clips[] = {
+    "Bare rod", "Brass bell", "Washer", "Glass bead", "Key ring", "Wire spiral", "Wood block", nullptr };
 enum Object { empty, bigCoil, smallCoil, clockwork, shortSpring, longSpring, reverb,
               tongue, rubber, longRubber, wire, mini, tension, brush, marbles, chopsticks, magnets };
 inline constexpr const char* objects[] = {
@@ -43,7 +51,12 @@ inline constexpr Spec specs[count] = {
     {"drive","Drive",0,30,5,"dB"}, {"bias","Bias",-100,100,8},
     {"battery","Battery",5,9,8.8f,"V"}, {"hiss","Hiss",0,100,0},
     {"drift","Drift",0,100,12}, {"width","Width",0,100,62},
-    {"level","Output",-60,6,-6,"dB"}, {"quality","Oversampling",0,3,1,"",rates}
+    {"level","Output",-60,6,-6,"dB"}, {"quality","Oversampling",0,3,1,"",rates},
+    {"exciter","Exciter",0,7,0,"",tools}, {"velocity","Velocity",0,100,100},
+    {"clip1","Rod 1 clip",0,6,0,"",clips}, {"clipTune1","Clip 1 pitch",-24,24,0,"st"},
+    {"grip1","Clip 1 grip",0,100,55},
+    {"clip2","Rod 2 clip",0,6,0,"",clips}, {"clipTune2","Clip 2 pitch",-24,24,0,"st"},
+    {"grip2","Clip 2 grip",0,100,55}
 };
 using Values = std::array<float,count>;
 inline Values defaults() {

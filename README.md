@@ -1,12 +1,12 @@
 # Playbox
 
-An Apple Silicon VST3 and Audio Unit (AUv2) MIDI instrument. Pluck a spring, draw a bow across a rod, scratch sandpaper, play a five-tine kalimba or tap the wooden body. Two virtual mounting points accept found objects. All audio is synthesised in real time without samples.
+An Apple Silicon VST3 and Audio Unit (AUv2) MIDI instrument. Pluck a spring, draw a bow across a rod, scratch sandpaper, play a five-tine kalimba or tap the wooden body. Two side mounts accept found objects and both rods can hold resonant clips. All audio is synthesised in real time without samples.
 
 ![The Playbox instrument panel](Panel.png)
 
 ## Install on an Apple Silicon Mac
 
-Download **Playbox-Apple-Silicon** from a successful [Apple Silicon workflow](https://github.com/blockstraveler/playbox/actions/workflows/mac.yml). Extract the artifact and the ZIP inside it. Quit the DAW. In Finder use **Go → Go to Folder** to copy the entire bundles into your user Library.
+Download **Playbox-Apple-Silicon** from a successful [Apple Silicon workflow](https://github.com/blockstraveler/playbox/actions/workflows/mac.yml). Extract the artifact and the ZIP inside it. Quit the DAW. To upgrade from 1.0, replace the old bundles in the same folders. In Finder use **Go → Go to Folder** to copy the entire bundles into your user Library.
 
 | Bundle | Destination |
 | --- | --- |
@@ -17,7 +17,23 @@ Open the DAW in native Apple Silicon mode, rescan plugins and insert Playbox on 
 
 ## Play
 
-Drag across the board to play several objects in succession. A higher click hits harder. Shift-click plays softly. Select **Natural** for each object's usual gesture, or apply Strike, Pluck, Bow, Scrape or Whip to the whole board. Hold Bow and Scrape for continuous sound. Struck objects ring after release.
+**Gesture** selects how you play. **Exciter** selects what touches the surface. Use Natural for each object's usual action, or choose Strike, Pluck, Bow, Scrape or Whip. Try a felt mallet and then a steel pick on the same rod. A wood stick adds a short rebound, a coin gives a ridged scrape, and a rubber ball bounces. Fingertip and wire brush give softer or more diffuse contacts. Original retains the basic tip.
+
+| Surface | Position and force |
+| --- | --- |
+| Rods, springs, wood and side mounts | Click higher for a stronger hit. Move left or right to excite different overtones. Sweep to repeat hits along the object. |
+| Sandpaper | Hold and drag from coarse on the left to fine on the right. Higher means more pressure. Move faster for denser impacts. Holding still keeps a steady scratch. |
+| Kalimba | Move along the length of a tine to change the overtones. Click farther right on that tine for more force. Sweep across the five tines to strum. |
+
+Hold **Shift** for a softer touch. **Right-drag** scrapes any surface and **Option-drag** bows it without changing the gesture menu. Both gestures follow your motion until release. A ring shows where the tool touches the board. The footer shows the velocity and contact position.
+
+**Velocity** controls how much playing force changes energy and brightness. At zero the touch is fixed. At 100% soft taps have less attack and high-frequency content than hard hits. **Variance** adds small random differences. Turn it down for precise comparisons.
+
+**Rod clips** are independent of mounts A and B. Choose a brass bell, washer, glass bead, key ring, wire spiral or wood block for either rod. Each clip adds mass to that rod and has its own modes that exchange energy with the rod. Pitch tunes the attached object. More Grip tightens the contact and shortens the ring. A loose key ring, bead or washer rattles on impact. Select Bare rod to remove a clip. Try the **Bell tree**, **Brushwork** and **Ricochet** presets.
+
+### MIDI performance
+
+All mapped notes respond to velocity. For a sustained stroke hold note 42, sweep **CC74** across the sandpaper and use **CC1** for motion. Channel pressure and polyphonic aftertouch control the force of held bows and scrapes. The Position knob sets the default MIDI contact point. Moving the knob clears the CC74 override. CC121 resets the position and motion overrides on that channel. Each board object has one physical voice shared between its MIDI and pointer gestures.
 
 | MIDI note | Action |
 | --- | --- |
@@ -32,7 +48,7 @@ Drag across the board to play several objects in succession. A higher click hits
 | 55 | Brush the sandpaper |
 | 60–127 | Eight-voice chromatic kalimba, equal temperament independent of the five offsets |
 
-Use numeric MIDI notes since DAWs label octaves differently. The preset menu applies six starting points and leaves output and oversampling alone. The host saves the resulting parameters. Hover a control for its function. Double-click a rotary knob to restore its default. Click its value to enter a number.
+Use numeric MIDI notes since DAWs label octaves differently. The preset menu applies nine starting points and leaves output and oversampling alone. The host saves the resulting parameters. Hover a control for its function. Double-click a rotary knob to restore its default. Click its value to enter a number.
 
 **Mounts.** Each accepts a large or small compression coil, clock spring, short or long wobbly spring, reverb spring, FR4 tongue, short or long rubber band, wire, mini spring, tension spring, bamboo brush, steel marbles, chopsticks or a magnet pair. Select Empty to detach. Pitch changes the object tuning. Increasing Clamp shortens its decay, raises pitch slightly and transfers more energy into the wood.
 

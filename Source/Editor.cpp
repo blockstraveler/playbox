@@ -63,7 +63,7 @@ constexpr const char* tips[] = {
     "Transpose the objects in semitones. The wood follows at half the interval.",
     "Change the time it takes vibrations to die away.",
     "Soften the attack or let more high frequencies through.",
-    "Move the excitation point to change the balance of overtones.",
+    "Set the MIDI contact position. Drag on the board or send CC74 to move the contact point.",
     "Send vibration through the wood to both pickups.",
     "Randomise pitch, strike position, force and decay on each hit.",
     "Control bow pressure and the density of grains under a scraping tool.",
@@ -86,7 +86,15 @@ constexpr const char* tips[] = {
     "Introduce slow fluctuations in gain and bias on each channel.",
     "Zero mixes to mono. At 100% the centre mic is left and the side mic is right.",
     "Set final output gain. The minimum mutes both channels.",
-    "Oversample both nonlinear preamp stages. Higher rates use more CPU."
+    "Oversample both nonlinear preamp stages. Higher rates use more CPU.",
+    "Choose a tool for any gesture. Try scraping with a coin or bouncing a rubber ball on a rod.",
+    "Set how strongly velocity changes force and brightness. Zero gives a fixed touch.",
+    "Attach a second resonator to Rod I. It rings when the rod is played.",
+    "Transpose the object on Rod I independently of the rod.",
+    "A tight clip transfers more vibration and damps the ring. Loosen for extra rattles.",
+    "Attach a second resonator to Rod II. It rings when the rod is played.",
+    "Transpose the object on Rod II independently of the rod.",
+    "A tight clip transfers more vibration and damps the ring. Loosen for extra rattles."
 };
 static_assert(std::size(tips)==pb::count);
 
@@ -104,11 +112,15 @@ struct Panel final : Component, private Timer {
     int held=-1,hover=-1,seen[pads]{};
     float lights[pads]{};
     String hint;
+    Point<float> pointer{};
+    int64 lastTime=0;
+    float force=0,point=0,travel=0;
+    int technique=natural;
 
     explicit Panel(Playbox& processor):proc(processor) {
         setLookAndFeel(&look);
         setOpaque(true);
-        setSize(1040,700);
+        setSize(1040,776);
         for(int i=0;i<pb::count;++i) {
             auto& s=specs[i];
             if(s.options) {
@@ -136,7 +148,7 @@ struct Panel final : Component, private Timer {
             k.setNumDecimalPlacesToDisplay(key || String(s.unit)=="%"?0:String(s.unit)=="st"?2:1);
             k.setDoubleClickReturnValue(!key,s.initial);
         }
-        patches.addItemList({"Bare wood","Low orbit","Rosin","Loose fittings","Spent cell","Glass tines"},1);
+        patches.addItemList({"Bare wood","Low orbit","Rosin","Loose fittings","Spent cell","Glass tines","Bell tree","Brushwork","Ricochet"},1);
         patches.setTextWhenNothingSelected("Load preset");
         patches.onChange=[this] {
             int p=patches.getSelectedId();
@@ -147,6 +159,9 @@ struct Panel final : Component, private Timer {
             if(p==4) { v[slotA]=magnets; v[slotB]=marbles; v[clampA]=12; v[clampB]=21; v[variance]=68; }
             if(p==5) { v[battery]=5.6f; v[drive]=18; v[hiss]=48; v[bias]=56; v[drift]=63; v[tone]=41; }
             if(p==6) { v[slotA]=tongue; v[slotB]=mini; v[tine2]=47; v[tine4]=-36; v[tine5]=300; v[decay]=73; v[piezo]=86; }
+            if(p==7) { v[clip1]=bell; v[clip2]=glass; v[clipTune2]=-7; v[exciter]=pick; v[decay]=63; }
+            if(p==8) { v[gesture]=scrape; v[exciter]=wireBrush; v[clip1]=spiral; v[friction]=68; }
+            if(p==9) { v[gesture]=strike; v[exciter]=ball; v[clip1]=keys; v[grip1]=23; v[clip2]=washer; }
             for(int i=0;i<pb::count;++i) {
                 if(i==quality || i==level) continue;
                 auto* param=proc.state.getParameter(specs[i].id);
@@ -159,19 +174,22 @@ struct Panel final : Component, private Timer {
         addAndMakeVisible(patches);
         patches.setBounds(365,20,184,34);
         menus[quality].setBounds(715,20,76,34);
-        menus[gesture].setBounds(847,82,169,32);
-        for(int i=0;i<7;++i) {
-            int x=i<4?668+88*i:681+108*(i-4);
-            knobs[tune+i].setBounds(x,i<4?143:241,83,73);
-        }
+        menus[gesture].setBounds(670,103,168,32);
+        menus[exciter].setBounds(848,103,168,32);
+        for(int i=0;i<8;++i)
+            knobs[i==7?sensitivity:tune+i].setBounds(666+89*(i%4),i<4?168:270,83,75);
         for(int i=0;i<2;++i) {
-            int y=336+84*i;
-            menus[slotA+3*i].setBounds(670,y+25,168,32);
-            knobs[pitchA+3*i].setBounds(848,y+12,80,64);
-            knobs[clampA+3*i].setBounds(936,y+12,80,64);
+            int y=368+105*i;
+            menus[slotA+3*i].setBounds(670,y+30,168,32);
+            knobs[pitchA+3*i].setBounds(848,y+16,80,74);
+            knobs[clampA+3*i].setBounds(936,y+16,80,74);
+            int x=24+319*i;
+            menus[clip1+3*i].setBounds(x,530,143,32);
+            knobs[clipTune1+3*i].setBounds(x+147,521,76,54);
+            knobs[grip1+3*i].setBounds(x+223,521,76,54);
         }
         for(int i=0;i<11;++i)
-            knobs[centre+i].setBounds(23+87*i+(i>=4?15:0)+(i>=9?21:0),560,86,88);
+            knobs[centre+i].setBounds(23+87*i+(i>=4?15:0)+(i>=9?21:0),636,86,88);
         for(int i=0;i<5;++i) {
             zones[1+i]={44,133+i*44,271,41};
             zones[7+i]={341+56*i,133,53,119};
@@ -190,8 +208,15 @@ struct Panel final : Component, private Timer {
             lights[i]=stamp!=seen[i]?1.f:lights[i]*.84f;
             seen[i]=stamp;
         }
-        hint="Click or drag across objects to play. Hold for bow and scrape. Shift-click for a soft touch.";
-        if(hover>=0) hint=String(padNames[hover])+"    /    MIDI "+String(padNotes[hover])+"     "+(hover==6?"Hold to scratch the grain.":"Click higher on an object for a harder hit.");
+        hint="Click to play. Drag to sweep. Shift softens the hit. Right-drag scrapes and Option-drag bows.";
+        if(hover>=0) {
+            hint=String(padNames[hover])+"    /    MIDI "+String(padNotes[hover])+"      ";
+            if(held>=0)
+                hint+="Velocity "+String(roundToInt(force*127))+"     Position "+String(roundToInt(point*100))+"%";
+            else if(hover==6) hint+="Left is coarse, right is fine. Move higher for pressure or faster for a denser scratch.";
+            else if(hover>=7 && hover<=11) hint+="Move down the tine to change tone. Click farther right for a harder hit.";
+            else hint+="Move along the object for tone. Click higher for a harder hit.";
+        }
         for(int i=0;i<pb::count;++i) if(knobs[i].isMouseOverOrDragging() || menus[i].isMouseOver(true))
             hint=tips[i>=tine1 && i<=tine5?tine1:i];
         if(patches.isMouseOver(true)) hint="Load a starting point. Output gain and oversampling stay unchanged.";
@@ -207,15 +232,44 @@ struct Panel final : Component, private Timer {
     }
     void mouseExit(const MouseEvent&) override { hover=-1; }
     void release() { if(held>=0) proc.audition(held,0); held=-1; }
-    void mouseDown(const MouseEvent& e) override { mouseDrag(e); }
+    void mouseDown(const MouseEvent& e) override {
+        lastTime=0;
+        technique=e.mods.isPopupMenu()?scrape:e.mods.isAltDown()?bow:natural;
+        mouseDrag(e);
+    }
     void mouseDrag(const MouseEvent& e) override {
         mouseMove(e);
-        if(hover==held) return;
-        release();
-        if(hover<0) return;
-        held=hover;
-        auto r=zones[held];
-        proc.audition(held,e.mods.isShiftDown()?.28f:1.f-.55f*(e.y-r.getY())/r.getHeight());
+        auto now=e.eventTime.toMilliseconds();
+        float distance=pointer.getDistanceFrom(e.position);
+        float speed=lastTime?jlimit(0.f,1.f,distance/(.95f*std::max(1.f,float(now-lastTime)))):0;
+        lastTime=now;
+        pointer=e.position;
+        if(hover<0) { release(); return; }
+        auto r=zones[hover];
+        bool key=hover>=7 && hover<=11;
+        float x=(pointer.x-r.getX())/r.getWidth();
+        float y=(pointer.y-r.getY())/r.getHeight();
+        point=key?y:x;
+        if(hover>=1 && hover<=5)
+            point=jlimit(0.f,1.f,(pointer.x-r.getX()-54)/(hover==2?152.f:200.f));
+        force=.12f+.88f*(key?x:1-y);
+        if(e.source.isPen() && e.isPressureValid()) force=.08f+.92f*e.pressure;
+        if(e.mods.isShiftDown()) force*=.32f;
+        if(hover!=held) {
+            release();
+            held=hover;
+            travel=0;
+            proc.audition(held,force,point,technique);
+            return;
+        }
+        int action=technique==natural?int(proc.value(gesture)):technique;
+        bool rubbing=action==bow || action==scrape || (action==natural &&
+            (held==6 || (held>=12 && int(proc.value(held==12?slotA:slotB))==brush)));
+        travel+=distance;
+        if(!rubbing && travel>=38) {
+            travel=0;
+            proc.audition(held,force*(.64f+.36f*speed),point,technique);
+        } else proc.slide(held,force,point,speed);
     }
     void mouseUp(const MouseEvent&) override { release(); }
 
@@ -244,6 +298,13 @@ void Panel::board(Graphics& g) {
             if(i<=2) {
                 g.fillRoundedRectangle(a,cy-3.f,(b-a)*(i==1?1.f:.76f),6,3);
                 g.setColour(grey); g.drawHorizontalLine(cy+1,a+4,a+(b-a)*(i==1?.98f:.74f));
+                int kind=int(proc.value(i==1?clip1:clip2));
+                if(kind!=bare) {
+                    float cx=a+(b-a)*(i==1?.9f:.67f);
+                    g.setColour(ink); g.fillEllipse(cx-11,cy-11.f,22,22);
+                    g.setColour(white); g.drawEllipse(cx-10,cy-10.f,20,20,1.5f);
+                    text(g,{int(cx)-9,cy-9,18,18},String(clips[kind]).substring(0,1),13,white,centred,true);
+                }
             } else {
                 Path p;
                 p.startNewSubPath(a,cy);
@@ -269,12 +330,15 @@ void Panel::board(Graphics& g) {
             text(g,{x,y+94,53,22},names[j],14,white,centred,true);
         } else if(i==6) {
             juce::Random random(217);
-            for(int j=0;j<1500;++j) {
-                g.setColour(white.withAlpha(.15f+.65f*random.nextFloat()));
-                g.fillRect(x+6+random.nextInt(265),y+5+random.nextInt(50),2,1);
+            for(int j=0;j<1270;++j) {
+                float t=std::sqrt(random.nextFloat());
+                float dot=1.05f+2.9f*(1-t)*(1-t);
+                g.setColour(white.withAlpha(.17f+.72f*random.nextFloat()));
+                g.fillEllipse(x+5+265*t,y+4+random.nextFloat()*31,dot,dot);
             }
-            g.setColour(ink); g.fillRect(x+86,y+17,105,26);
-            text(g,r,"SANDPAPER",14,white,centred,true);
+            text(g,{x+7,y+39,63,18},"COARSE",12,silver,Justification::centredLeft,true);
+            text(g,{x+207,y+39,63,18},"FINE",12,silver,rightAlign,true);
+            text(g,r.withTop(y+36),"SANDPAPER",14,white,centred,true);
         } else {
             String label=i==0?"Wood":objects[std::clamp(int(proc.value(i==12?slotA:slotB)),0,16)];
             String tag=i==0?"36":i==12?"A  /  48":"B  /  49";
@@ -308,6 +372,11 @@ void Panel::board(Graphics& g) {
             }
         }
     }
+    if(held>=0) {
+        auto radius=4+force*6;
+        g.setColour(ink); g.drawEllipse(pointer.x-radius,pointer.y-radius,2*radius,2*radius,4);
+        g.setColour(white); g.drawEllipse(pointer.x-radius,pointer.y-radius,2*radius,2*radius,1.7f);
+    }
     rule(g,44,365,574,grey);
 }
 
@@ -334,23 +403,27 @@ void Panel::paint(Graphics& g) {
     auto title=[&](int x,int y,const String& label) {
         text(g,{x,y,170,24},label,15,ink,Justification::centredLeft,true);
     };
-    title(670,86,"EXCITATION");
-    rule(g,670,320,346);
-    title(670,334,"MOUNT A"); title(670,418,"MOUNT B");
+    title(670,76,"GESTURE"); title(848,76,"EXCITER");
+    rule(g,670,356,346);
+    title(670,369,"MOUNT A"); title(670,474,"MOUNT B");
+    title(24,501,"ROD 01   /   CLIP"); title(343,501,"ROD 02   /   CLIP");
+    g.setColour(line); g.fillRect(332,504,1,66);
     for(int i=0;i<pb::count;++i) {
         if(!slides[i] || (i>=tine1 && i<=tine5)) continue;
         auto r=knobs[i].getBounds();
         String label=specs[i].name;
-        if(i==pitchA || i==pitchB) label="Pitch";
+        if(i==pitchA || i==pitchB || i==clipTune1 || i==clipTune2) label="Pitch";
+        if(i==grip1 || i==grip2) label="Grip";
         if(i==clampA || i==clampB) label="Clamp";
         text(g,{r.getX(),r.getY()-19,r.getWidth(),20},label,15,ink,centred,true);
     }
+    g.addTransform(AffineTransform::translation(0,76));
     rule(g,24,508,992,grey);
     title(24,512,"CONTACT MICS"); title(389,512,"ANALOGUE"); title(846,512,"OUTPUT");
     g.setColour(line); g.fillRect(376,518,1,125); g.fillRect(832,518,1,125);
     rule(g,24,659,992);
     text(g,{24,661,850,35},hint,15,grey);
-    text(g,{875,661,140,35},"MIDI   36 – 55   /   60+",14,ink,rightAlign,true);
+    text(g,{875,661,140,35},"MIDI   36 - 55   /   60+",14,ink,rightAlign,true);
 }
 
 struct Editor final : AudioProcessorEditor {
@@ -358,12 +431,12 @@ struct Editor final : AudioProcessorEditor {
     explicit Editor(Playbox& p):AudioProcessorEditor(p),panel(p) {
         addAndMakeVisible(panel);
         setResizable(true,true);
-        setResizeLimits(780,525,1560,1050);
-        getConstrainer()->setFixedAspectRatio(1040.0/700);
-        setSize(1040,700);
+        setResizeLimits(780,582,1560,1164);
+        getConstrainer()->setFixedAspectRatio(1040.0/776);
+        setSize(1040,776);
     }
     void resized() override {
-        panel.setTransform(AffineTransform::scale(getWidth()/1040.f,getHeight()/700.f));
+        panel.setTransform(AffineTransform::scale(getWidth()/1040.f,getHeight()/776.f));
     }
 };
 }

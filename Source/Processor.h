@@ -29,15 +29,17 @@ public:
     float value(int i) const { return raw[i]->load(); }
     std::atomic<float> meter[2]{};
     std::atomic<int> strikes[pb::pads]{};
-    void audition(int pad,float velocity);
+    void audition(int pad,float velocity,float point=.5f,int action=pb::natural);
+    void slide(int pad,float velocity,float point,float motion);
 
 private:
     pb::Model engine;
     pb::Values values() const;
     std::array<std::atomic<float>*,pb::count> raw{};
-    std::atomic<float> pending[pb::pads]{};
-    std::atomic<bool> gate[pb::pads]{};
-    bool down[pb::pads]{};
+    // One complete pointer snapshot per pad. An onset counter preserves a
+    // brief click even if the button was released between audio callbacks.
+    std::atomic<uint64_t> pointer[pb::pads]{};
+    uint64_t lastPointer[pb::pads]{};
     float rate=48000;
-    void play(int,float);
+    void readPointer(int);
 };

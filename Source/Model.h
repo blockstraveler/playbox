@@ -79,13 +79,139 @@ inline float ratio(Material type,int i,float stretch) {
     }
 }
 
+// Contact parameters are independent of the gesture. A felt tip spreads
+// the impulse over time, while a hard edge transfers short broadband pulses.
+struct Tip {
+    float hardnessOffset, contactWidth, noise, grainDensity, grainForce;
+};
+inline constexpr Tip contactTips[] = {
+    {  0,  .04f,.068f,1,1},         // original
+    {-.24f,.21f,.026f,.68f,.82f},   // fingertip
+    {-.39f,.40f,.008f,.47f,.62f},   // felt
+    { .02f,.07f,.104f,.78f,1.18f},  // stick
+    { .30f,   0,.047f,1.23f,1.10f}, // pick
+    { .10f,.12f,.142f,2.26f,.60f},  // brush
+    { .22f,.02f,.09f,.58f,1.45f},   // coin
+    {-.30f,.26f,.014f,.36f,1.16f}   // rubber
+};
+
+struct Accessory {
+    float hz,life,mass;
+    float partial[5];
+};
+inline constexpr Accessory fittings[] = {
+    {0,0,0,{}},
+    {892,3.8f,.11f,{1,1.49f,2.04f,2.73f,4.12f}},
+    {1352,1.4f,.06f,{1,1.033f,2.24f,3.69f,5.32f}},
+    {1780,.77f,.08f,{1,1.62f,2.68f,3.21f,4.17f}},
+    {684,.88f,.15f,{1,1.19f,1.65f,2.37f,3.44f}},
+    {189,2.6f,.05f,{1,2.18f,3.85f,6.19f,9.33f}},
+    {480,.24f,.19f,{1,2.27f,3.71f,5.6f,8.13f}}
+};
+inline float rodLoad(int pad,const Values& v) {
+    int index=pad==1?clip1:clip2;
+    return fittings[int(v[index])].mass*(.45f+.0055f*v[index+2]);
+}
+
+// Passive rotations exchange velocity between a rod and a second resonator.
+// The two banks keep their own frequencies, damping and stored energy.
+struct RodClip {
+    Mode modes[5]{};
+    int kind=bare,remaining=0,tail=0,wait=0;
+    float cosine=1,sine=0,transfer=0,loose=0,collision=0,period=0;
+    void configure(int pad,const Values& v,float sr) {
+        int index=pad==1?clip1:clip2;
+        if(int(v[index])!=kind) *this=RodClip{};
+        kind=int(v[index]);
+        if(!kind) return;
+        const auto& fit=fittings[kind];
+        float grip=.01f*v[index+2];
+        float root=fit.hz*std::exp2((v[tune]+v[index+1])/12);
+        float life=fit.life*(1.35f-.84f*grip)*std::exp2((v[decay]-46)*.018f);
+        tail=int(std::min(life*1.35f+.5f,18.f)*sr);
+        transfer=.24f+.56f*grip;
+        loose=1-grip;
+        float angle=(32+180*grip)/sr;
+        cosine=std::cos(angle); sine=std::sin(angle);
+        for(int i=0;i<5;++i)
+            modes[i].tune(root*fit.partial[i],life/(1+.39f*i),.75f/(1+.37f*i),sr);
+    }
+    void hit(float amplitude,float sr) {
+        if(!kind) return;
+        remaining=tail;
+        if(kind==keys || kind==washer || kind==glass) {
+            collision=amplitude*loose*(kind==keys?.91f:.52f);
+            period=sr*(kind==keys?.039f:.018f);
+            wait=int(period);
+        }
+    }
+    float tick(Mode* rod,float force,bool playing) {
+        if(!kind) return 0;
+        if(playing && std::abs(force)>1.e-6f) remaining=tail;
+        if(remaining<=0) return 0;
+        --remaining;
+        float input=transfer*force;
+        if(collision>.004f && --wait<=0) {
+            input+=collision;
+            period*=.73f; wait=int(period);
+            collision*=kind==keys?.68f:.52f;
+        }
+        float sound=0;
+        for(int i=0;i<5;++i) {
+            if(playing && modes[i].weight>0 && rod[i].weight!=0) {
+                float x=rod[i].x, y=modes[i].x;
+                rod[i].x=cosine*x-sine*y;
+                modes[i].x=sine*x+cosine*y;
+            }
+            sound+=modes[i].tick(input);
+        }
+        return sound;
+    }
+};
+
 struct Voice {
     std::array<Mode,12> modes{};
     Random rng;
     Profile profile{};
     int note=-1,pad=0,action=0,remaining=0,object=0;
-    bool held=false;
-    float variation=0,hitPosition=0,amplitude=0,impulse=0,attack=0;
+    bool held=false,direct=false;
+    int tool=standard,channel=1;
+    float location=-1,speed=0,motion=0,velocity=0,forceScale=1;
+    float contact=0,pressure=0,cutoff=0,grainClock=0;
+    float curve[12]{};
+    float depth=1,hardnessBase=0,defaultPosition=0;
+    // Only the coupling into each mode changes as a tool moves. Existing
+    // oscillations continue to ring without a discontinuity.
+    void touch(float vel,float where,float movement,float sr) {
+        velocity=std::clamp(vel,0.f,1.f);
+        location=where;
+        speed=std::clamp(movement,0.f,1.f);
+        pressure=.78f+depth*(velocity-.78f);
+        amplitude=pressure*(.55f+.45f*pressure)*forceScale;
+        contact=std::clamp((where<0?defaultPosition:where)+hitPosition,0.f,1.f);
+        const auto& tip=contactTips[tool];
+        float hard=std::clamp(hardnessBase+tip.hardnessOffset+.56f*(pressure-.68f),.015f,1.f);
+        float bright=.16f+hard*1.1f;
+        if(action==pluck) bright*=.66f;
+        bool sand=pad==6;
+        // Coarse grains are sparse with a long contact patch. At the fine
+        // end short, frequent asperity impacts approach a continuous hiss.
+        float density=sand?480+12200*contact*contact:4300;
+        if(profile.type==bristle) density*=.39f;
+        grainRate=density*tip.grainDensity*(.28f+roughness*1.25f)/sr;
+        float hz=420+hard*hard*18500;
+        if(sand) hz=(440+15700*contact*contact)*(.38f+1.5f*hard);
+        cutoff=pole(hz,sr);
+        float point=.035f+.455f*contact;
+        for(int i=0;i<12;++i) {
+            float weight=std::sin(.5f*tau*point*(i+1))/(1+i*.49f/bright);
+            if(i==0) weight=.52f+.48f*weight;
+            if(profile.type==coil) weight*=i==0?.43f:1.25f;
+            if(sand) weight*=1.28f-.87f*contact;
+            modes[i].weight=weight*curve[i]/(1+tip.contactWidth*i*i);
+        }
+    }
+    float variation=0,hitPosition=0,amplitude=0,impulse=0;
     float gritEnv=0,sustain=0,forceLP=0,colour=0,last=0;
     float grainRate=0,roughness=0,rebound=0,interval=0;
     int untilBounce=0;
@@ -103,30 +229,32 @@ struct Voice {
             life*=1.5f-tight;
         }
         if(pad>=7 && pad<=11 && note<60) pitch+=v[tine1+pad-7]*.01f;
-        float root=profile.hz*std::exp2(pitch/12);
-        float pos=std::clamp(.05f+.0044f*v[position]+hitPosition,.03f,.49f);
-        float hard=v[hardness]*.01f;
-        float bright=0.26f+hard*.9f;
-        if(action==pluck) bright*=.58f;
-        colour=pole(620+hard*hard*17000,sr);
+        float load=pad==1 || pad==2?rodLoad(pad,v):0;
+        life/=1+1.6f*load;
+        float root=profile.hz*std::exp2(pitch/12)/(1+load);
+        defaultPosition=.01f*v[position];
+        depth=.01f*v[sensitivity];
+        hardnessBase=v[hardness]*.01f;
         roughness=v[friction]*.01f;
-        grainRate=(profile.type==bristle?2100.f:5400.f)*(.13f+roughness)/sr;
-        for(int i=0;i<int(modes.size());++i) {
+        for(int i=0;i<12;++i) {
             float r=ratio(profile.type,i,profile.stretch);
-            float weight=std::sin(0.5f*tau*pos*(i+1))/(1+i*.57f/bright);
-            if(i==0) weight=.75f+.25f*weight;
-            if(profile.type==coil) weight*=i==0?.43f:1.25f;
-            modes[i].tune(root*r,life/(1+.16f*i+.028f*(r-1)),weight,sr);
+            modes[i].tune(root*r,life/(1+.16f*i+.028f*(r-1)),1,sr);
+            curve[i]=modes[i].weight;
         }
+        touch(velocity,location,speed,sr);
         if(loop && profile.type==coil) loop->tune(sr,root,life);
         remaining=int(sr*std::min(22.f,life*1.4f+0.45f));
     }
-    void trigger(int n,int p,float velocity,const Values& v,float sr,Spring* loop) {
+    void trigger(int n,int p,float vel,const Values& v,float sr,Spring* loop,
+                 float where,bool pointer,int overrideAction,int ch) {
         pad=p; note=n;
         object=p>=12?int(v[p==12?slotA:slotB]):0;
         profile=p>=12?attachments[object]:surfaces[p];
         if(n>=60) profile.hz=440*std::exp2((n-69)/12.f);
-        action=int(v[gesture]);
+        action=overrideAction==natural?int(v[gesture]):overrideAction;
+        tool=int(v[exciter]);
+        direct=pointer; channel=ch;
+        location=where; velocity=vel; speed=motion=0; grainClock=0;
         if(n==50 || n==51) action=bow;
         if(n>=52 && n<=54) action=whip;
         if(n==55) { action=scrape; profile.type=bristle; }
@@ -139,10 +267,11 @@ struct Voice {
         }
         float spread=v[variance]*.01f;
         variation=spread*rng.next();
-        hitPosition=spread*.19f*rng.next();
-        amplitude=velocity*(.55f+.45f*velocity)*(1+spread*.24f*rng.next());
+        hitPosition=spread*.085f*rng.next();
+        forceScale=1+spread*.19f*rng.next();
         held=true;
         configure(v,sr,loop);
+        colour=cutoff;
         // Tension relaxes after a pull. Loose springs also oscillate
         // across their equilibrium length, periodically bending the modes.
         bool wobble=object==shortSpring || object==longSpring;
@@ -152,12 +281,17 @@ struct Voice {
         bendCounter=0;
         bendDecay=std::exp(-32*(wobble?2.f:18.f)/sr);
         impulse=amplitude*(action==bow?.025f:action==scrape?.12f:action==whip?1.35f:1.f);
+        if(tool==wireBrush) impulse*=.47f;
         gritEnv=impulse;
         rebound=profile.type==bead?.83f:action==whip?.62f:0;
         interval=sr*(profile.type==bead?.092f:.044f);
+        if(tool==ball || tool==coin || tool==wooden) {
+            rebound=tool==ball?.79f:tool==coin?.49f:.24f;
+            interval=sr*(tool==ball?.074f:tool==coin?.0032f:.0017f);
+        }
         untilBounce=int(interval);
     }
-    float tick(float sr,float fast,float slow,float release,Spring* loop) {
+    float tick(float sr,float fast,float slow,float release,float dragFall,Spring* loop) {
         if(remaining<=0) { force=0; return 0; }
         if(!held || (action!=bow && action!=scrape)) --remaining;
         if(bendDepth>0 && bendCounter--==0) {
@@ -172,25 +306,37 @@ struct Voice {
         if(rebound>.025f && --untilBounce<=0) {
             impulse+=amplitude*rebound;
             gritEnv+=impulse;
-            rebound*=profile.type==bead?.78f:.46f;
+            rebound*=tool==wooden?0.f:tool==ball?.74f:profile.type==bead?.78f:.46f;
             interval*=.82f;
             untilBounce=int(interval*(1+.17f*rand));
         }
         float input=impulse;
         impulse=0;
-        input+=gritEnv*rand*(action==pluck?.034f:action==whip?.15f:.072f);
-        gritEnv*=action==whip?slow:fast;
+        const auto& tip=contactTips[tool];
+        input+=gritEnv*rand*tip.noise*(action==pluck?.52f:action==whip?2.f:1.f);
+        gritEnv*=action==whip || tool==wireBrush?slow:fast;
         bool continuous=(action==bow || action==scrape);
+        if(direct) speed*=dragFall;
+        motion+=release*(speed-motion);
         sustain+=release*((held && continuous?amplitude:0)-sustain);
         if(action==scrape) {
-            if(rand<grainRate*2-1) input+=sustain*rng.next()*(.13f+.18f*roughness);
+            float rate=std::min(.88f,grainRate*(.74f+2.5f*motion));
+            // Coin ridges produce a more regular series of impacts.
+            grainClock+=rate;
+            bool ridge=grainClock>=1;
+            if(ridge) grainClock-=1;
+            float impact=(tool==coin?ridge:rand<rate*2-1)?rng.next():0;
+            float size=pad==6?2.55f-1.97f*contact:1.f;
+            input+=sustain*impact*size*tip.grainForce*(.13f+.18f*roughness);
         } else if(action==bow) {
             // Velocity-dependent friction supplies energy to low modes,
             // with bounded feedback as the surface starts to slip.
             float slip=modes[0].x+.22f*modes[1].x;
-            input+=sustain*(.008f*rand+(.00018f+.00065f*roughness)*std::tanh(5*slip))
+            input+=sustain*(.006f+tip.noise*.03f)*rand*(1+.62f*motion)*48000/sr;
+            input+=sustain*(1+.46f*motion)*(.00018f+.00065f*roughness)*std::tanh(5*slip)
                    *48000/sr;
         }
+        colour+=release*(cutoff-colour);
         forceLP+=colour*(input-forceLP);
         force=forceLP;
         float sum=0;
@@ -198,7 +344,7 @@ struct Voice {
         if(profile.type==coil && loop)
             sum=.64f*sum+loop->tick(force+.025f*sum)*1.9f;
         if(profile.type==bristle || profile.type==grit)
-            sum=.46f*sum+force*1.7f;
+            sum=.46f*sum+force*(pad==6?.85f+1.65f*contact:1.7f);
         last=sum;
         return sum;
     }
@@ -209,6 +355,10 @@ class Model {
     std::array<Voice,pads+8> voices{};
     std::array<Spring,5> springs{};
     Mode body[12]{};
+    RodClip accessories[2]{};
+    struct Expression { float point=-1, speed=0; };
+    Expression midi[16]{};
+    float dragFall=0;
     Pickup left,right;
     Values controls=defaults();
     unsigned rotate=0;
@@ -223,6 +373,9 @@ public:
         sr=std::clamp(rate,8000.f,768000.f);
         fast=1-pole(105,sr); slow=1-pole(11,sr); release=pole(25,sr);
         rotate=0;
+        dragFall=1-pole(1.9f,sr);
+        for(auto& accessory:accessories) accessory={};
+        for(auto& channel:midi) channel={};
         for(int i=0;i<int(voices.size());++i) {
             voices[i]=Voice{};
             voices[i].rng.seed+=i*19391;
@@ -236,11 +389,17 @@ public:
         if(!init && v==controls) return;
         bool retune=init;
         for(int i=tune;i<=clampB;++i) if(v[i]!=controls[i]) retune=true;
+        for(int i=sensitivity;i<count;++i) if(v[i]!=controls[i]) retune=true;
+        if(v[position]!=controls[position]) {
+            for(auto& channel:midi) channel.point=-1;
+            for(auto& voice:voices) if(!voice.direct) voice.location=-1;
+        }
         controls=v;
         left.configure(v,false,sr,init); right.configure(v,true,sr,init);
         target=v[level]<=-60?0:db(v[level]);
         if(init) { volume=target; spread=v[width]*.01f; mix=v[coupling]*.01f; }
         if(!retune) return;
+        for(int i=0;i<2;++i) accessories[i].configure(i+1,v,sr);
         for(int i=0;i<int(voices.size());++i) {
             auto& voice=voices[i];
             if((i==12 || i==13) && voice.object!=int(v[i==12?slotA:slotB])) {
@@ -257,7 +416,7 @@ public:
             body[i].tune(129*ratio(wood,i,0)*std::exp2(v[tune]/24)/(1+load),
                          (.29f+.003f*v[decay])/(1+.32f*i+2*load),.32f/(1+i*.24f),sr);
     }
-    void on(int n,float vel) {
+    void on(int n,float vel,float where=-1,int overrideAction=natural,int ch=1) {
         int p=padFor(n);
         if(p<0 || (p>=12 && controls[p==12?slotA:slotB]==empty)) return;
         int i=n>=60?pads+(rotate++ % 8):p;
@@ -268,10 +427,34 @@ public:
             voice.rng=old;
             if(auto* s=spring(i)) *s={};
         }
-        voice.trigger(n,p,vel,controls,sr,spring(i));
+        bool direct=where>=0;
+        auto& expression=midi[ch-1];
+        voice.trigger(n,p,vel,controls,sr,spring(i),direct?where:expression.point,direct,overrideAction,ch);
+        if(!direct) voice.speed=expression.speed;
+        if(p==1 || p==2) accessories[p-1].hit(voice.amplitude,sr);
     }
-    void off(int n) {
-        for(auto& voice:voices) if(voice.note==n) voice.held=false;
+    void move(int pad,float velocity,float position,float speed) {
+        auto& voice=voices[pad];
+        if(voice.held && voice.direct) voice.touch(velocity,position,speed,sr);
+    }
+    void controller(int ch,int cc,float value) {
+        auto& e=midi[ch-1];
+        if(cc==74) e.point=value;
+        else if(cc==1) e.speed=value;
+        else if(cc==121) e={};
+        else return;
+        for(auto& voice:voices)
+            if(voice.held && !voice.direct && voice.channel==ch)
+                voice.touch(voice.velocity,e.point,e.speed,sr);
+    }
+    void aftertouch(int ch,int note,float pressure) {
+        for(auto& voice:voices)
+            if(voice.held && !voice.direct && voice.channel==ch && (note<0 || voice.note==note))
+                voice.touch(pressure,voice.location,voice.speed,sr);
+    }
+    void off(int n,bool direct=false,int ch=1) {
+        for(auto& voice:voices)
+            if(voice.note==n && voice.direct==direct && voice.channel==ch) voice.held=false;
     }
     void releaseAll() { for(auto& voice:voices) voice.held=false; }
     struct Frame { float l,r; };
@@ -281,12 +464,19 @@ public:
             auto& v=voices[i];
             if(v.remaining<=0) continue;
             float before=v.last;
-            float s=v.tick(sr,fast,slow,release,spring(i));
+            float s=v.tick(sr,fast,slow,release,dragFall,spring(i));
             bool mount=i==12 || i==13;
             float bridge=mount?.18f+.0082f*controls[i==12?clampA:clampB]:1.f;
             transfer+=bridge*(v.force+.011f*(s-before));
             if(mount) rail+=s*(.6f+.4f*bridge);
             else main+=s;
+        }
+        for(int i=0;i<2;++i) {
+            auto& rod=voices[1+i];
+            bool active=rod.remaining>0;
+            float sound=accessories[i].tick(rod.modes.data(),active?rod.force:0,active);
+            main+=sound;
+            rail+=sound*mix*.26f;
         }
         float a=0,b=0;
         for(int i=0;i<12;++i) {
