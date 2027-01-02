@@ -41,6 +41,7 @@ jobs:
           "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 5 --validate "$PWD/dist/Playbox.vst3"
       - uses: actions/upload-artifact@v6
         with:
+          retention-days: ${{ github.ref_type == 'tag' && github.retention_days || 1 }}
           name: Playbox-Apple-Silicon
           path: Playbox-macOS-arm64.zip
           if-no-files-found: error
